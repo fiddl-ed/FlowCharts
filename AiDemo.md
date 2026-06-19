@@ -5,11 +5,12 @@
 ```mermaid
 flowchart TD
     subgraph Startup
-        A[app.py starts] --> B[Init GPIO / RevPi IO]
-        B --> C[Init MQTT client]
-        C --> D[Start Flask + SocketIO]
-        D --> E[Spawn plc_loop thread]
-        D --> F[Spawn mqtt_status_loop thread]
+        A[app.py starts] --> B[Load config.json]
+        B --> C[Init GPIO / RevPi IO\nbased on PLATFORM]
+        C --> D[Init MQTT client]
+        D --> E[Start Flask + SocketIO]
+        E --> F[Spawn plc_loop thread]
+        E --> G[Spawn mqtt_status_loop thread]
     end
 ```
 
@@ -19,15 +20,26 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    A([plc_loop start]) --> B[Connect to PLC via CIPDriver]
-    B --> C[Read process image\nservice 0x0E / instance 100]
-    C --> D{Data received?}
-    D -- No --> E[Log error] --> WAIT
-    D -- Yes --> F[parse data\ncounter, system_address,\nmsd, buttons, psd1/2/3]
-    F --> G[controller.update]
-    G --> H[Update latest_parsed\nstate_lock]
-    H --> I[socketio.emit update\nto browser]
-    I --> WAIT[Sleep 100ms] --> C
+    A([plc_loop start]) --> B
+
+    subgraph Outer [Outer loop — reconnect]
+        B[Attempt CIPDriver\nconnection to PLC_IP] --> C{Connected?}
+        C -- No --> D[Log error\nset_output OFF\nwait 5s] --> B
+        C -- Yes --> E[Log connected]
+
+        subgraph Inner [Inner loop — poll]
+            E --> F[Read process image\nservice 0x0E / instance 100]
+            F --> G{Data received?}
+            G -- No / Error --> H[Log error\nbreak to outer loop]
+            G -- Yes --> I[parse data\ncounter, system_address,\nmsd, buttons, psd1/2/3]
+            I --> J[controller.update]
+            J --> K[Update latest_parsed\nstate_lock]
+            K --> L[socketio.emit update\nto browser]
+            L --> WAIT[Sleep POLL_RATE] --> F
+        end
+
+        H --> D
+    end
 ```
 
 ---
